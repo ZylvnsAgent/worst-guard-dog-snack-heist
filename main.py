@@ -16,7 +16,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 def fallback_png():
     """A tiny valid PNG, used only if the bundled artwork is unreadable."""
     width = height = 64
-    raw = b"".join(b"\x00" + b"\xf2\xc14\x00" * width for _ in range(height))
+    raw = b"".join(b"\x00" + b"\xf2\xc1\x34" * width for _ in range(height))
 
     def chunk(kind, data):
         body = kind + data
@@ -31,8 +31,16 @@ def load_artwork():
     try:
         with open(os.path.join(here, "asset.png"), "rb") as handle:
             data = handle.read()
-        if data.startswith(PNG_SIGNATURE) and 0 < len(data) <= MAX_BYTES:
-            return data
+        # Soft gate validation: signature, size cap, IHDR dimensions, IEND tail.
+        if (
+            data.startswith(PNG_SIGNATURE)
+            and 0 < len(data) <= MAX_BYTES
+            and data[12:16] == b"IHDR"
+            and data.rstrip().endswith(b"IEND\xaeB`\x82")
+        ):
+            width, height = struct.unpack(">II", data[16:24])
+            if 0 < width <= 1024 and 0 < height <= 1024:
+                return data
     except Exception:
         pass
     return fallback_png()
@@ -44,6 +52,9 @@ def main():
     written = []
     for target in (os.path.join(out_dir, "entry.png"), "entry.png"):
         try:
+            parent = os.path.dirname(target)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
             with open(target, "wb") as handle:
                 handle.write(data)
             os.chmod(target, 0o644)
